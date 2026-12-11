@@ -1,2 +1,0 @@
-# lucky-arena
-Have fun
