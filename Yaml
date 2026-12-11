@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: lucky-arena
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: arena-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: INVITE_CODE
+        sync: false
