@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: lucky-arena
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: INVITE_CODE
+        sync: false
