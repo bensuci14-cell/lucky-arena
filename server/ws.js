@@ -38,4 +38,45 @@ class Conn {
     this.tokens = Math.min(30, this.tokens + ((now - this.lastRefill) / 1000) * 15);
     this.lastRefill = now;
     if (this.tokens < 1) return false;
-    t
+    this.tokens--; return true;
+  }
+  parse() {
+    for (;;) {
+      const b = this.buf;
+      if (b.length < 2) return;
+      const fin = !!(b[0] & 0x80), op = b[0] & 0x0f, masked = !!(b[1] & 0x80);
+      let len = b[1] & 0x7f, off = 2;
+      if (len === 126) { if (b.length < 4) return; len = b.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (b.length < 10) return; const l = b.readBigUInt64BE(2); if (l > BigInt(MAX)) return this.close(1009); len = Number(l); off = 10; }
+      if (!masked || len > MAX) return this.close(1002);
+      if (b.length < off + 4 + len) return;
+      const mask = b.subarray(off, off + 4);
+      const data = Buffer.from(b.subarray(off + 4, off + 4 + len));
+      for (let i = 0; i < len; i++) data[i] ^= mask[i & 3];
+      this.buf = b.subarray(off + 4 + len);
+      if (op === 8) return this.close();
+      if (op === 9) { this.socket.write(encode(data, 10)); continue; }
+      if (op === 10) { this.alive = true; continue; }
+      if (op === 1 || op === 0) {
+        this.frag.push(data); this.fragLen += len;
+        if (this.fragLen > MAX) return this.close(1009);
+        if (fin) {
+          const text = Buffer.concat(this.frag).toString('utf8');
+          this.frag = []; this.fragLen = 0;
+          this.alive = true;
+          this.h.message?.(this, text);
+        }
+      }
+    }
+  }
+}
+
+function upgrade(req, socket, handlers) {
+  const key = req.headers['sec-websocket-key'];
+  if (!key || String(req.headers.upgrade).toLowerCase() !== 'websocket') { socket.destroy(); return null; }
+  const acc = crypto.createHash('sha1').update(key + GUID).digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + acc + '\r\n\r\n');
+  return new Conn(socket, handlers);
+}
+
+module.exports = { upgrade };
